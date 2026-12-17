@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -115,6 +115,24 @@ impl Queue {
 
     pub fn history_snapshot(&self) -> Vec<HistoryEntry> {
         self.history.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
+    }
+
+    pub fn icon_paths(&self) -> HashSet<PathBuf> {
+        let mut paths: HashSet<PathBuf> = self
+            .inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter_map(|notice| notice.icon.clone())
+            .collect();
+        paths.extend(
+            self.history
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .filter_map(|entry| entry.notice.icon.clone()),
+        );
+        paths
     }
 
     pub fn clear_history(&self) {
@@ -364,14 +382,6 @@ impl Queue {
 
     pub fn drain_action_requests(&self) -> Vec<ActionRequest> {
         self.action_requests.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect()
-    }
-
-    pub fn has_pending_close(&self, id: u32, revision: u64) -> bool {
-        self.close_requests
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .any(|request| request.id == id && request.revision == revision)
     }
 
     #[cfg(test)]

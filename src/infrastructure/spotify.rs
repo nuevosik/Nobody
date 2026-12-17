@@ -1,5 +1,5 @@
-use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::io::Read;
 use std::path::PathBuf;
@@ -17,6 +17,8 @@ const ART_URL_KEY: &str = "mpris:artUrl";
 const MPRIS_TIMEOUT: Duration = Duration::from_secs(2);
 const CURL_TIMEOUT_S: &str = "10";
 const MAX_BYTES: usize = 5 * 1024 * 1024;
+const MAX_COVER_FILES: usize = 128;
+const MAX_COVER_BYTES: u64 = 64 * 1024 * 1024;
 
 pub fn is_spotify(app: &str, hints: &HashMap<String, OwnedValue>) -> bool {
     if app.trim().eq_ignore_ascii_case("spotify") {
@@ -30,7 +32,11 @@ pub fn is_spotify(app: &str, hints: &HashMap<String, OwnedValue>) -> bool {
     })
 }
 
-pub fn spotify_cover(app: &str, hints: &HashMap<String, OwnedValue>) -> Option<PathBuf> {
+pub fn spotify_cover(
+    app: &str,
+    hints: &HashMap<String, OwnedValue>,
+    protected: &HashSet<PathBuf>,
+) -> Option<PathBuf> {
     if !is_spotify(app, hints) {
         return None;
     }
@@ -39,7 +45,7 @@ pub fn spotify_cover(app: &str, hints: &HashMap<String, OwnedValue>) -> Option<P
         return path.is_file().then_some(path);
     }
     if allowed_art_host(&url) {
-        return cached_download(&url);
+        return cached_download(&url, protected);
     }
     None
 }
@@ -116,7 +122,7 @@ fn cache_path_for(url: &str, ext: &str) -> Option<PathBuf> {
     Some(cache_file::cache_dir("covers")?.join(format!("{:016x}.{ext}", hasher.finish())))
 }
 
-fn cached_download(url: &str) -> Option<PathBuf> {
+fn cached_download(url: &str, protected: &HashSet<PathBuf>) -> Option<PathBuf> {
     if let Some(dir) = cache_file::cache_dir("covers") {
         let mut hasher = DefaultHasher::new();
         url.hash(&mut hasher);
@@ -151,6 +157,9 @@ fn cached_download(url: &str) -> Option<PathBuf> {
     let ext = image::guess_format(&out).ok()?.extensions_str().first()?;
     let dest = cache_path_for(url, ext)?;
     cache_file::write_atomic(&dest, &out)?;
+    if let Some(dir) = cache_file::cache_dir("covers") {
+        cache_file::evict_dir(&dir, MAX_COVER_FILES, MAX_COVER_BYTES, protected);
+    }
     Some(dest)
 }
 
@@ -181,7 +190,7 @@ mod tests {
 
     #[test]
     fn non_spotify_never_queries_mpris() {
-        assert!(spotify_cover("Firefox", &HashMap::new()).is_none());
+        assert!(spotify_cover("Firefox", &HashMap::new(), &HashSet::new()).is_none());
     }
 
     #[test]

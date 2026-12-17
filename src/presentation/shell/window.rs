@@ -860,6 +860,10 @@ fn spawn_feed_sync(queue: Queue, cx: &mut Context<NotificationStack>) {
                     stack.center_open = center;
                     if center_flipped {
                         stack.center_focus_armed = false;
+                        if !center {
+                            stack.center_query.clear();
+                            stack.center_marked = None;
+                        }
                     }
                     if changed || flipped || center_flipped || dnd_changed {
                         cx.notify();

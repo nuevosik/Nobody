@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const QUERY_TIMEOUT: Duration = Duration::from_millis(500);
+const MAX_OUTPUT_BYTES: u64 = 8 * 1024 * 1024;
 const SOCKET_POLL: Duration = Duration::from_millis(50);
 const DEBOUNCE: Duration = Duration::from_millis(120);
 const RESYNC: Duration = Duration::from_secs(30);
@@ -148,7 +149,7 @@ pub(crate) fn command_output(
     let stdout = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
-        stdout.take(64 * 1024).read_to_end(&mut bytes).map(|_| bytes)
+        stdout.take(MAX_OUTPUT_BYTES + 1).read_to_end(&mut bytes).map(|_| bytes)
     });
     let start = Instant::now();
     let success = loop {
@@ -165,7 +166,7 @@ pub(crate) fn command_output(
         }
     };
     let bytes = reader.join().ok().and_then(Result::ok)?;
-    success.then_some(bytes)
+    (success && bytes.len() as u64 <= MAX_OUTPUT_BYTES).then_some(bytes)
 }
 
 fn query_command(command: &mut Command, timeout: std::time::Duration) -> bool {
@@ -195,6 +196,18 @@ mod tests {
             std::time::Duration::from_millis(30),
         ));
         assert!(start.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    #[test]
+    fn large_hyprctl_output_over_64k_still_parses() {
+        let pad = "a".repeat(70 * 1024);
+        let output = format!(
+            r#"{{"id":5,"hasfullscreen":true}} [{{"workspace":{{"id":5}},"mapped":true,"hidden":false,"fullscreen":2,"pad":"{pad}"}}]"#
+        );
+        assert!(query_command(
+            Command::new("sh").args(["-c", "printf '%s' \"$1\"", "sh", &output]),
+            Duration::from_secs(2),
+        ));
     }
 
     #[test]

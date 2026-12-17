@@ -3,7 +3,6 @@ set -eu
 
 REPO="nuevosik/Nobody"
 NAME="nobody"
-DEST="${NOBODY_INSTALL_DIR:-${HOME}/.local/bin}"
 
 die() {
   printf 'nobody install: %s\n' "$*" >&2
@@ -13,6 +12,20 @@ die() {
 need() {
   command -v "$1" >/dev/null 2>&1 || die "missing $1"
 }
+
+need uname
+need curl
+need tar
+need install
+need mktemp
+
+if [ -n "${NOBODY_INSTALL_DIR:-}" ]; then
+  DEST="$NOBODY_INSTALL_DIR"
+elif [ -n "${HOME:-}" ]; then
+  DEST="${HOME}/.local/bin"
+else
+  die "HOME is unset; set NOBODY_INSTALL_DIR"
+fi
 
 os=$(uname -s)
 arch=$(uname -m)
@@ -27,10 +40,6 @@ esac
 
 asset="${NAME}-${arch}-unknown-${os}-gnu.tar.gz"
 url="https://github.com/${REPO}/releases/latest/download/${asset}"
-
-need curl
-need tar
-need install
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT HUP

@@ -38,8 +38,12 @@ impl IconJob {
         if !self.is_current() {
             return;
         }
-        let icon = crate::infrastructure::spotify::spotify_cover(&self.app, &self.hints)
-            .or_else(|| resolve_notice_icon(&self.app_icon, &self.app, &self.hints));
+        let protected = self.queue.icon_paths();
+        let icon =
+            crate::infrastructure::spotify::spotify_cover(&self.app, &self.hints, &protected)
+                .or_else(|| {
+                    resolve_notice_icon(&self.app_icon, &self.app, &self.hints, &protected)
+                });
         if let Some(icon) = icon {
             self.queue.set_icon_if_current(self.id, self.revision, icon);
         }
@@ -111,7 +115,11 @@ impl NotificationDaemon {
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> fdo::Result<u32> {
         for notice in commands::expire(&self.queue, clock::now_ms()) {
-            emit_closed_for_call(&emitter, notice.id, CloseReason::Expired).await?;
+            if let Err(error) =
+                emit_closed_for_call(&emitter, notice.id, CloseReason::Expired).await
+            {
+                eprintln!("nobody: falha ao sinalizar expiração de {}: {error}", notice.id);
+            }
         }
 
         let summary = truncate(summary, MAX_MARKUP_INPUT_LEN);
@@ -154,7 +162,11 @@ impl NotificationDaemon {
         let id = outcome.id;
 
         for notice in outcome.evicted {
-            emit_closed_for_call(&emitter, notice.id, CloseReason::Undefined).await?;
+            if let Err(error) =
+                emit_closed_for_call(&emitter, notice.id, CloseReason::Undefined).await
+            {
+                eprintln!("nobody: falha ao sinalizar fechamento de {}: {error}", notice.id);
+            }
         }
 
         enqueue_icon_job(IconJob {

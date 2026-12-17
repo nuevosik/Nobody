@@ -68,9 +68,6 @@ pub async fn flush_lifecycle_events(connection: &zbus::Connection) {
     }
 
     for request in queue.drain_action_requests() {
-        if queue.has_pending_close(request.id, request.revision) {
-            continue;
-        }
         let Some((desktop_entry, app)) = queue.action_target_if_current(
             request.id,
             request.revision,

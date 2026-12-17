@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use zbus::zvariant::OwnedValue;
@@ -11,13 +11,14 @@ pub fn resolve_notice_icon(
     app_icon: &str,
     app: &str,
     hints: &HashMap<String, OwnedValue>,
+    protected: &HashSet<PathBuf>,
 ) -> Option<PathBuf> {
     for key in ["image-path", "image_path"] {
         if let Some(path) = hint_string(hints, key).and_then(|p| resolve_named_icon(&p)) {
             return Some(path);
         }
     }
-    if let Some(path) = inline::inline_icon(hints) {
+    if let Some(path) = inline::inline_icon(hints, protected) {
         return Some(path);
     }
     if let Some(path) = resolve_named_icon(app_icon) {

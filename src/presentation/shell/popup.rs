@@ -80,7 +80,7 @@ fn start_icon_load<T: 'static>(path: &Path, cx: &gpui::Context<'_, T>) {
     let mut cache = RASTER.lock().unwrap_or_else(|error| error.into_inner());
     if cache.images.contains_key(&path)
         || ACTIVE_RASTER_JOBS
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |active| {
                 (active < MAX_RASTER_JOBS).then_some(active + 1)
             })
             .is_err()

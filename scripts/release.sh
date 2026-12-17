@@ -6,7 +6,7 @@ cd "$ROOT"
 
 version="${1:-}"
 if [[ -z "$version" ]]; then
-  echo "usage: $0 <version>   e.g. $0 0.1.1" >&2
+  echo "usage: $0 <version>   e.g. $0 0.1.2" >&2
   exit 1
 fi
 version="${version#v}"
@@ -141,7 +141,20 @@ while :; do
 done
 
 if gh release view "$tag" >/dev/null 2>&1; then
-  echo "release ${tag} published."
+  latest="$(gh api repos/{owner}/{repo}/releases/latest --jq .tag_name 2>/dev/null || echo "")"
+  if [ "$latest" != "$tag" ]; then
+    echo "error: release ${tag} exists, but releases/latest resolves to '${latest:-none}'." >&2
+    echo "       install.sh would still serve the previous version." >&2
+    exit 1
+  fi
+  assets="$(gh release view "$tag" --json assets --jq '.assets[].name' 2>/dev/null || echo "")"
+  for expected in nobody-x86_64-unknown-linux-gnu.tar.gz sha256sums.txt install.sh; do
+    if ! printf '%s\n' "$assets" | grep -qx "$expected"; then
+      echo "error: release ${tag} is missing ${expected}." >&2
+      exit 1
+    fi
+  done
+  echo "release ${tag} published and releases/latest points to it."
   echo
   echo "install it with:"
   echo "  curl -fsSL https://github.com/nuevosik/Nobody/releases/latest/download/install.sh | sh"

@@ -8,7 +8,7 @@ pub(crate) fn next_available_id(next_id: &AtomicU32, notices: &VecDeque<Notice>)
     let mut attempts = 0;
     loop {
         let id = next_id
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
                 Some(current.checked_add(1).unwrap_or(1))
             })
             .unwrap_or_else(|previous| previous);
@@ -19,7 +19,7 @@ pub(crate) fn next_available_id(next_id: &AtomicU32, notices: &VecDeque<Notice>)
         if attempts > KEEP * 4 {
             for cand in 1..=u32::MAX {
                 if !notices.iter().any(|n| n.id == cand) {
-                    let _ = next_id.fetch_update(Ordering::AcqRel, Ordering::Acquire, |_| {
+                    let _ = next_id.try_update(Ordering::AcqRel, Ordering::Acquire, |_| {
                         Some(cand.checked_add(1).unwrap_or(1))
                     });
                     return cand;
@@ -35,15 +35,14 @@ pub(crate) fn next_available_id(next_id: &AtomicU32, notices: &VecDeque<Notice>)
 
 pub(crate) fn reserve_id(next_id: &AtomicU32, id: u32) {
     if id == u32::MAX {
-        let _ = next_id.fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+        let _ = next_id.try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
             (current == u32::MAX).then_some(1)
         });
         return;
     }
     let next = id + 1;
-    let _ = next_id.fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
-        (current <= id).then_some(next)
-    });
+    let _ = next_id
+        .try_update(Ordering::AcqRel, Ordering::Acquire, |current| (current <= id).then_some(next));
 }
 
 #[cfg(test)]

@@ -1,8 +1,10 @@
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 
 pub(crate) static NEXT_TMP_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -47,6 +49,47 @@ pub(crate) fn write_atomic(dest: &Path, bytes: &[u8]) -> Option<()> {
         return None;
     }
     None
+}
+
+pub(crate) fn evict_dir(
+    dir: &Path,
+    max_files: usize,
+    max_bytes: u64,
+    protected: &HashSet<PathBuf>,
+) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut files: Vec<(PathBuf, u64, SystemTime)> = Vec::new();
+    let mut total = 0u64;
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let path = entry.path();
+        if protected.contains(&path) {
+            continue;
+        }
+        total += meta.len();
+        files.push((path, meta.len(), meta.modified().unwrap_or(SystemTime::UNIX_EPOCH)));
+    }
+    if files.len() <= max_files && total <= max_bytes {
+        return;
+    }
+    files.sort_by_key(|(_, _, modified)| *modified);
+    let mut count = files.len();
+    for (path, len, _) in files {
+        if count <= max_files && total <= max_bytes {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            count -= 1;
+            total = total.saturating_sub(len);
+        }
+    }
 }
 
 #[cfg(test)]

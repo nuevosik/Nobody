@@ -1,3 +1,4 @@
+use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -10,22 +11,11 @@ pub(crate) fn icon_from_desktop(id: &str) -> Option<PathBuf> {
     if id.is_empty() || id.len() > 255 || id.contains('/') || id.contains("..") {
         return None;
     }
-    let mut files = Vec::new();
-    if let Some(dirs) = std::env::var_os("XDG_DATA_DIRS") {
-        for dir in std::env::split_paths(&dirs) {
-            files.push(dir.join(format!("applications/{id}.desktop")));
-        }
-    } else {
-        files.push(PathBuf::from(format!("/usr/share/applications/{id}.desktop")));
-        files.push(PathBuf::from("/usr/local/share/applications/{id}.desktop"));
-    }
     let data_home = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
-    if let Some(home) = data_home {
-        files.push(home.join(format!("applications/{id}.desktop")));
-    }
-    for file in files {
+    let data_dirs = std::env::var_os("XDG_DATA_DIRS");
+    for file in desktop_paths(id, data_home.as_deref(), data_dirs.as_deref()) {
         if let Some(icon) = desktop_icon_key(&file)
             && let Some(path) = resolve_named_icon(&icon)
         {
@@ -33,6 +23,22 @@ pub(crate) fn icon_from_desktop(id: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+fn desktop_paths(id: &str, data_home: Option<&Path>, data_dirs: Option<&OsStr>) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    if let Some(home) = data_home {
+        files.push(home.join(format!("applications/{id}.desktop")));
+    }
+    if let Some(dirs) = data_dirs {
+        for dir in std::env::split_paths(dirs) {
+            files.push(dir.join(format!("applications/{id}.desktop")));
+        }
+    } else {
+        files.push(PathBuf::from(format!("/usr/share/applications/{id}.desktop")));
+        files.push(PathBuf::from("/usr/local/share/applications/{id}.desktop"));
+    }
+    files
 }
 
 pub(crate) fn desktop_icon_key(path: &Path) -> Option<String> {
@@ -77,6 +83,22 @@ mod tests {
     fn desktop_entry_lookup_rejects_paths() {
         assert!(icon_from_desktop("../../etc/passwd").is_none());
         assert!(icon_from_desktop("nested/entry").is_none());
+    }
+
+    #[test]
+    fn user_data_home_is_searched_before_system_dirs() {
+        let home = Path::new("/home/u/.local/share");
+        let paths = desktop_paths("app", Some(home), Some(OsStr::new("/usr/share:/opt/share")));
+        assert_eq!(
+            paths,
+            vec![
+                home.join("applications/app.desktop"),
+                PathBuf::from("/usr/share/applications/app.desktop"),
+                PathBuf::from("/opt/share/applications/app.desktop"),
+            ]
+        );
+        let fallback = desktop_paths("app", None, None);
+        assert_eq!(fallback[0], PathBuf::from("/usr/share/applications/app.desktop"));
     }
 
     #[test]

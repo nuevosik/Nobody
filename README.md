@@ -16,9 +16,10 @@ and messages are in Portuguese.
 curl -fsSL https://github.com/nuevosik/Nobody/releases/latest/download/install.sh | sh
 ```
 
-Linux x86_64 (glibc) only. Drops `nobody` in `~/.local/bin`; override with
-`NOBODY_INSTALL_DIR`. Stop any daemon already owning the name, then start it
-from your compositor (Hyprland syntax shown):
+Linux x86_64 with glibc 2.39 or newer (built on Ubuntu 24.04). Drops `nobody`
+in `~/.local/bin`; override with `NOBODY_INSTALL_DIR`. Stop any daemon already
+owning `org.freedesktop.Notifications` (mako, dunst, Noctalia, ...), then
+start it from your compositor (Hyprland syntax shown):
 
 ```conf
 exec-once = pkill mako; nobody
@@ -59,9 +60,9 @@ nobody list --json | history --json
   syntax, and never start the GUI.
 - Spotify notifications carry the current album cover (MPRIS + `curl`), cached
   under `$XDG_CACHE_HOME/nobody/covers/` (default `~/.cache`).
-- Icons come from `image-path`, the `app_icon` argument, `desktop-entry`, or
-  inline `image-data` pixels — what browsers and Electron apps send — which are
-  written as PNGs under `$XDG_CACHE_HOME/nobody/inline/`.
+- Icons come from `image-path`, inline `image-data` pixels (what browsers and
+  Electron apps send, written as PNGs under `$XDG_CACHE_HOME/nobody/inline/`),
+  the `app_icon` argument, `desktop-entry`, or the app name.
 
 Browsers reach Nobody through the standard D-Bus interface, so they need
 `body` and `actions` advertised — which they are. A Flatpak or Snap browser may
@@ -117,7 +118,7 @@ and the last two never import each other. Details in `docs/architecture.md`.
 ## Release
 
 ```sh
-./scripts/release.sh 0.1.1
+./scripts/release.sh 0.1.2
 ```
 
 Bumps `Cargo.toml`, tags `v0.1.1`, pushes, and waits for the release workflow

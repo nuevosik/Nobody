@@ -14,6 +14,14 @@ use nobody::infrastructure::dbus::validation::{
 };
 use nobody::infrastructure::icons::{resolve_named_icon, resolve_notice_icon};
 
+fn resolve_icon(
+    app_icon: &str,
+    app: &str,
+    hints: &HashMap<String, OwnedValue>,
+) -> Option<std::path::PathBuf> {
+    resolve_notice_icon(app_icon, app, hints, &std::collections::HashSet::new())
+}
+
 #[test]
 fn caps_include_supported_stack_tag_extensions() {
     let d = NotificationDaemon { queue: Queue::new(), config: Config::default() };
@@ -64,7 +72,7 @@ fn icon_lookup_scoped_and_desktop_fallback_safe() {
         "desktop-entry".to_string(),
         OwnedValue::try_from(Value::from("../../etc/passwd")).unwrap(),
     )]);
-    assert!(resolve_notice_icon("", "no-such-app-xyz987", &hints).is_none());
+    assert!(resolve_icon("", "no-such-app-xyz987", &hints).is_none());
 }
 
 fn infra_lock() -> &'static Mutex<()> {
@@ -190,11 +198,11 @@ fn resolve_hint_image_path_beats_app_icon_and_app() {
 
     for key in ["image-path", "image_path"] {
         let hints = HashMap::from([(key.to_string(), str_hint(&h))]);
-        assert_eq!(resolve_notice_icon(&a, &p, &hints), Some(hint_p.clone()), "key {key}");
+        assert_eq!(resolve_icon(&a, &p, &hints), Some(hint_p.clone()), "key {key}");
     }
     let ghost = format!("/tmp/{}-ghost.png", uniq("ghost"));
     let hints = HashMap::from([("image-path".to_string(), str_hint(&ghost))]);
-    assert_eq!(resolve_notice_icon(&a, &p, &hints), Some(icon_p.clone()));
+    assert_eq!(resolve_icon(&a, &p, &hints), Some(icon_p.clone()));
 
     std::fs::remove_file(&hint_p).ok();
     std::fs::remove_file(&icon_p).ok();
@@ -213,9 +221,9 @@ fn resolve_app_icon_beats_app_fallback() {
     let empty: HashMap<String, OwnedValue> = HashMap::new();
     let missing = format!("{}-missing", uniq("miss"));
 
-    assert_eq!(resolve_notice_icon(&a, &p, &empty), Some(icon_p.clone()));
-    assert_eq!(resolve_notice_icon(&missing, &p, &empty), Some(app_p.clone()));
-    assert!(resolve_notice_icon(&missing, &missing, &empty).is_none());
+    assert_eq!(resolve_icon(&a, &p, &empty), Some(icon_p.clone()));
+    assert_eq!(resolve_icon(&missing, &p, &empty), Some(app_p.clone()));
+    assert!(resolve_icon(&missing, &missing, &empty).is_none());
 
     std::fs::remove_file(&icon_p).ok();
     std::fs::remove_file(&app_p).ok();
@@ -231,17 +239,17 @@ fn resolve_hint_rejects_bad_values_and_names() {
     let missing = format!("{}-missing", uniq("miss2"));
 
     let hints = HashMap::from([("image-path".to_string(), str_hint(&format!("file://{real}")))]);
-    assert_eq!(resolve_notice_icon(&missing, &missing, &hints), Some(real_p.clone()));
+    assert_eq!(resolve_icon(&missing, &missing, &hints), Some(real_p.clone()));
 
     for bad in ["../../etc/passwd", "..\\..\\windows", "", "a/b"] {
         let hints = HashMap::from([("image-path".to_string(), str_hint(bad))]);
-        assert!(resolve_notice_icon(&missing, &missing, &hints).is_none(), "hint {bad}");
+        assert!(resolve_icon(&missing, &missing, &hints).is_none(), "hint {bad}");
     }
     let hints = HashMap::from([("image-path".to_string(), OwnedValue::from(2_u8))]);
-    assert!(resolve_notice_icon(&missing, &missing, &hints).is_none());
-    assert!(resolve_notice_icon(&"a".repeat(600), &missing, &hints).is_none());
+    assert!(resolve_icon(&missing, &missing, &hints).is_none());
+    assert!(resolve_icon(&"a".repeat(600), &missing, &hints).is_none());
     let hints = HashMap::from([("desktop-entry".to_string(), str_hint("../../etc/passwd"))]);
-    assert!(resolve_notice_icon(&missing, &missing, &hints).is_none());
+    assert!(resolve_icon(&missing, &missing, &hints).is_none());
 
     std::fs::remove_file(&real_p).ok();
 }
@@ -272,16 +280,16 @@ fn resolve_desktop_entry_beats_app_loses_to_app_icon() {
 
     let _xdg = XdgGuard::set(&base);
     let hints = HashMap::from([("desktop-entry".to_string(), str_hint(&entry_id))]);
-    assert_eq!(resolve_notice_icon(&missing, &missing, &hints), Some(expected.clone()));
-    assert_eq!(resolve_notice_icon(&missing, &fb_name, &hints), Some(expected.clone()));
-    assert_eq!(resolve_notice_icon(&override_s, &fb_name, &hints), Some(override_p.clone()));
+    assert_eq!(resolve_icon(&missing, &missing, &hints), Some(expected.clone()));
+    assert_eq!(resolve_icon(&missing, &fb_name, &hints), Some(expected.clone()));
+    assert_eq!(resolve_icon(&override_s, &fb_name, &hints), Some(override_p.clone()));
     let hints2 = HashMap::from([("desktop_entry".to_string(), str_hint(&entry_id))]);
-    assert_eq!(resolve_notice_icon(&missing, &missing, &hints2), Some(expected));
+    assert_eq!(resolve_icon(&missing, &missing, &hints2), Some(expected));
     let hints3 = HashMap::from([
         ("image-path".to_string(), str_hint(&override_s)),
         ("desktop-entry".to_string(), str_hint(&entry_id)),
     ]);
-    assert_eq!(resolve_notice_icon(&missing, &missing, &hints3), Some(override_p));
+    assert_eq!(resolve_icon(&missing, &missing, &hints3), Some(override_p));
     drop(_xdg);
 
     std::fs::remove_dir_all(&base).ok();
@@ -418,7 +426,7 @@ fn image_data_hint_materialises_a_png_and_reuses_it() {
     let _xdg = XdgGuard::set(&base);
 
     let hints = image_data_hint(4, 4, 16, true, 8, 4);
-    let path = resolve_notice_icon("firefox", "Firefox", &hints).expect("inline icon");
+    let path = resolve_icon("firefox", "Firefox", &hints).expect("inline icon");
     assert!(
         path.to_string_lossy().contains("nobody/inline"),
         "must land in the inline cache, got {path:?}"
@@ -426,7 +434,7 @@ fn image_data_hint_materialises_a_png_and_reuses_it() {
     let bytes = std::fs::read(&path).expect("the cache file must be readable");
     assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "must be a real PNG");
 
-    let again = resolve_notice_icon("firefox", "Firefox", &hints).expect("inline icon");
+    let again = resolve_icon("firefox", "Firefox", &hints).expect("inline icon");
     assert_eq!(again, path, "the same payload must reuse the same file");
 
     std::fs::remove_dir_all(base).ok();
@@ -447,7 +455,7 @@ fn image_path_outranks_image_data() {
     let mut hints = image_data_hint(4, 4, 16, true, 8, 4);
     hints.insert("image-path".to_string(), str_hint(&name));
 
-    let path = resolve_notice_icon("", "", &hints).expect("one of the two must resolve");
+    let path = resolve_icon("", "", &hints).expect("one of the two must resolve");
     assert_eq!(path, dir.join(format!("{name}.png")), "image-path must win");
     assert!(
         !path.to_string_lossy().contains("inline"),
@@ -469,7 +477,7 @@ fn malformed_image_data_falls_through_instead_of_resolving() {
     {
         let hints = image_data_hint(4, 4, rowstride, has_alpha, bits, channels);
         assert!(
-            resolve_notice_icon("/nonexistent-icon-xyz", "NonexistentAppXyz", &hints).is_none(),
+            resolve_icon("/nonexistent-icon-xyz", "NonexistentAppXyz", &hints).is_none(),
             "bits={bits} channels={channels} alpha={has_alpha} rowstride={rowstride} must not resolve"
         );
     }

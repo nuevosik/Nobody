@@ -1,7 +1,7 @@
-use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use zbus::zvariant::{OwnedValue, Value};
 
@@ -125,7 +125,10 @@ fn cache_path(image: &InlineImage) -> Option<PathBuf> {
     Some(cache_file::cache_dir("inline")?.join(format!("{:016x}.png", cache_key(image))))
 }
 
-pub(crate) fn inline_icon(hints: &HashMap<String, OwnedValue>) -> Option<PathBuf> {
+pub(crate) fn inline_icon(
+    hints: &HashMap<String, OwnedValue>,
+    protected: &HashSet<PathBuf>,
+) -> Option<PathBuf> {
     let hint = hints.get("image-data").or_else(|| hints.get("image_data"))?;
     let image = parse(hint)?;
     let rgba = to_rgba(&image)?;
@@ -147,46 +150,14 @@ pub(crate) fn inline_icon(hints: &HashMap<String, OwnedValue>) -> Option<PathBuf
     let mut png = Vec::new();
     small.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
     cache_file::write_atomic(&dest, &png)?;
-    evict();
+    evict(protected);
     Some(dest)
 }
 
 // ponytail: rescans the cache dir on every new payload; fine at MAX_FILES, index it if the cap grows
-fn evict() {
+fn evict(protected: &HashSet<PathBuf>) {
     if let Some(dir) = cache_file::cache_dir("inline") {
-        evict_in(&dir);
-    }
-}
-
-fn evict_in(dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
-    let mut total = 0u64;
-    for entry in entries.flatten() {
-        let Ok(meta) = entry.metadata() else {
-            continue;
-        };
-        if !meta.is_file() {
-            continue;
-        }
-        total += meta.len();
-        files.push((entry.path(), meta.len(), meta.modified().unwrap_or(std::time::UNIX_EPOCH)));
-    }
-    if files.len() <= MAX_FILES && total <= MAX_BYTES {
-        return;
-    }
-    files.sort_by_key(|(_, _, modified)| *modified);
-    let mut count = files.len();
-    for (path, len, _) in files {
-        if count <= MAX_FILES && total <= MAX_BYTES {
-            break;
-        }
-        if std::fs::remove_file(&path).is_ok() {
-            count -= 1;
-            total = total.saturating_sub(len);
-        }
+        cache_file::evict_dir(&dir, MAX_FILES, MAX_BYTES, protected);
     }
 }
 
@@ -323,7 +294,7 @@ mod tests {
         }
         assert!(std::fs::read_dir(&dir).unwrap().count() > MAX_FILES);
 
-        evict_in(&dir);
+        cache_file::evict_dir(&dir, MAX_FILES, MAX_BYTES, &HashSet::new());
         let remaining = std::fs::read_dir(&dir).unwrap().count();
         assert!(remaining <= MAX_FILES, "count cap not enforced: {remaining}");
 
@@ -348,7 +319,7 @@ mod tests {
         for i in 4..40 {
             std::fs::write(dir.join(format!("{i:016x}.png")), vec![0u8; 1_048_576]).unwrap();
         }
-        evict_in(&dir);
+        cache_file::evict_dir(&dir, MAX_FILES, MAX_BYTES, &HashSet::new());
         let after: u64 = std::fs::read_dir(&dir)
             .unwrap()
             .flatten()
@@ -356,6 +327,25 @@ mod tests {
             .map(|meta| meta.len())
             .sum();
         assert!(after <= MAX_BYTES, "byte cap not enforced: {after}");
+
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn evict_never_deletes_protected_icons() {
+        let dir =
+            std::env::temp_dir().join(format!("nobody-inline-protect-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let protected: HashSet<PathBuf> = (0..MAX_FILES + 8)
+            .map(|i| {
+                let path = dir.join(format!("{i:016x}.png"));
+                std::fs::write(&path, b"x").unwrap();
+                path
+            })
+            .collect();
+        cache_file::evict_dir(&dir, MAX_FILES, MAX_BYTES, &protected);
+        let remaining = std::fs::read_dir(&dir).unwrap().count();
+        assert_eq!(remaining, MAX_FILES + 8, "protected icons were evicted: {remaining}");
 
         std::fs::remove_dir_all(dir).ok();
     }

@@ -10,7 +10,9 @@ permissions:
 
 jobs:
   linux:
-    runs-on: ubuntu-latest
+    # Pins the glibc floor to 2.39. ubuntu-latest moved to a newer glibc and
+    # produced binaries that fail to load on current LTS distros.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -34,9 +36,20 @@ jobs:
       - name: pack
         run: |
           target=$(rustc -vV | awk '/host:/{print $2}')
+          if [ "$target" != "x86_64-unknown-linux-gnu" ]; then
+            echo "error: install.sh only ships x86_64-unknown-linux-gnu, got $target" >&2
+            exit 1
+          fi
+          max_glibc=$(objdump -T target/release/nobody | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -n1)
+          if [ "$(printf '%s\n' GLIBC_2.39 "$max_glibc" | sort -V | tail -n1)" != "GLIBC_2.39" ]; then
+            echo "error: binary requires $max_glibc, above the GLIBC_2.39 floor" >&2
+            exit 1
+          fi
+          echo "max glibc symbol: $max_glibc"
           mkdir -p dist
           cp target/release/nobody dist/nobody
           cp install.sh dist/install.sh
+          sh -n dist/install.sh
           tar -C dist -czf "nobody-${target}.tar.gz" nobody
           sha256sum *.tar.gz > sha256sums.txt
           echo "ASSET=nobody-${target}.tar.gz" >> "$GITHUB_ENV"
