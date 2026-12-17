@@ -20,6 +20,11 @@ pub const TEXT: u32 = 0xf5f5f7;
 pub const MUTED: u32 = 0x9a9aa2;
 pub const ACCENT: u32 = 0x4da3ff;
 pub const CHIP: u32 = 0x1e1e22;
+pub const PANEL: u32 = 0x101012;
+pub const SURFACE: u32 = 0x1b1b1f;
+pub const RAISED: u32 = 0x27272c;
+pub const PANEL_R: f32 = 20.;
+pub const PANEL_PAD: f32 = 14.;
 
 pub fn fade(hex: u32, alpha: f32) -> Rgba {
     Rgba {

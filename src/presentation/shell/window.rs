@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use gpui::accesskit::Role;
 use gpui::{
-    AppContext, Bounds, Context, Size, Styled, Window, WindowBackgroundAppearance, WindowBounds,
-    WindowKind, WindowOptions, div, layer_shell::*, point, prelude::*, px, size,
+    AppContext, Bounds, Context, FontWeight, Size, Styled, Window, WindowBackgroundAppearance,
+    WindowBounds, WindowKind, WindowOptions, div, layer_shell::*, point, prelude::*, px, size,
 };
 
 use crate::application::config::{Anchor as ConfigAnchor, Config};
@@ -13,13 +13,13 @@ use crate::application::{clock, commands};
 use crate::domain::notice::Notice;
 use crate::domain::queue::Queue;
 use crate::presentation::theme::{
-    ACCENT, CARD_GAP, CARD_H, CARD_R, CHIP, INK, MARGIN, MUTED, POPUP_W, QUIET_BADGE, TEXT,
-    TEXT_BODY, TEXT_TITLE, app_font, fade,
+    ACCENT, CARD_GAP, CARD_H, CARD_R, CHIP, INK, MARGIN, MUTED, PANEL, PANEL_PAD, PANEL_R, POPUP_W,
+    QUIET_BADGE, RAISED, SURFACE, TEXT, app_font, fade,
 };
 
 use super::{anim, center, feed, geometry, popup};
 
-pub(crate) const PANEL_H: f32 = 480.;
+pub(crate) const PANEL_H: f32 = 520.;
 
 pub(crate) fn visible_count(n: usize, max_visible: usize) -> usize {
     n.min(max_visible)
@@ -201,12 +201,8 @@ impl NotificationStack {
         commands::set_center_open(&self.queue, false);
     }
 
-    fn render_center(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
-        let w = POPUP_W + MARGIN * 2. + CARD_R;
+    fn render_center(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::Div {
+        let w = POPUP_W + (MARGIN + PANEL_PAD) * 2.;
         if !self.center_focus_armed {
             self.center_focus_armed = true;
             window.focus(&self.search_focus, cx);
@@ -214,8 +210,8 @@ impl NotificationStack {
         if self.last_window_h != Some(PANEL_H) {
             window.resize(Size::new(px(w), px(PANEL_H)));
             window.set_input_region(Some(&[Bounds {
-                origin: point(px(0.), px(0.)),
-                size: size(px(w), px(PANEL_H)),
+                origin: point(px(MARGIN), px(MARGIN)),
+                size: size(px(w - MARGIN * 2.), px(PANEL_H - MARGIN * 2.)),
             }]));
             self.last_window_h = Some(PANEL_H);
         }
@@ -228,52 +224,27 @@ impl NotificationStack {
         let query_text = self.center_query.clone();
         let show_placeholder = query_text.is_empty();
         let search_focused = self.search_focus.is_focused(window);
-        let caret = || div().w(px(1.)).h(px(12.)).bg(fade(ACCENT, 1.));
+        let caret = || div().w(px(1.)).h(px(14.)).bg(fade(ACCENT, 1.));
 
         let root = div()
             .id("center")
             .tab_group()
-            .size_full()
-            .font(app_font())
-            .text_size(px(11.))
             .relative()
-            .p(px(MARGIN))
-            .when(self.left, |el| el.pr(px(MARGIN + CARD_R)))
-            .when(!self.left, |el| el.pl(px(MARGIN + CARD_R)))
-            .child(
-                gpui::canvas(|_, _, _| (), {
-                    let left = self.left;
-                    move |bounds, _, window, _| {
-                        let origin = bounds.origin;
-                        let mut path = gpui::PathBuilder::fill();
-                        for cmd in panel_outline(
-                            f32::from(bounds.size.width),
-                            f32::from(bounds.size.height),
-                            left,
-                        ) {
-                            match cmd {
-                                PanelCmd::Move(x, y) => path.move_to(origin + point(px(x), px(y))),
-                                PanelCmd::Line(x, y) => path.line_to(origin + point(px(x), px(y))),
-                                PanelCmd::Quad(to_x, to_y, ctrl_x, ctrl_y) => path.curve_to(
-                                    origin + point(px(to_x), px(to_y)),
-                                    origin + point(px(ctrl_x), px(ctrl_y)),
-                                ),
-                            }
-                        }
-                        path.close();
-                        if let Ok(outline) = path.build() {
-                            window.paint_path(outline, fade(INK, 0.92));
-                        }
-                    }
-                })
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
+            .flex_1()
+            .h_full()
+            .min_w(px(0.))
+            .min_h(px(0.))
+            .font(app_font())
+            .text_size(px(12.))
+            .p(px(PANEL_PAD))
+            .rounded(px(PANEL_R))
+            .border_1()
+            .border_color(fade(TEXT, 0.08))
+            .bg(fade(PANEL, 0.98))
+            .shadow_lg()
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(px(10.))
             .on_key_down(cx.listener(|stack, event: &gpui::KeyDownEvent, window, cx| {
                 let m = &event.keystroke.modifiers;
                 let clean = !m.control && !m.alt && !m.platform && !m.function;
@@ -301,9 +272,15 @@ impl NotificationStack {
                     .items_center()
                     .justify_between()
                     .child(
-                        div().text_size(px(TEXT_TITLE)).text_color(fade(TEXT, 1.)).child(
-                            center::history_header(filtered.len(), entries.len(), &query_text),
-                        ),
+                        div()
+                            .text_size(px(15.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(fade(TEXT, 1.))
+                            .child(center::history_header(
+                                filtered.len(),
+                                entries.len(),
+                                &query_text,
+                            )),
                     )
                     .child(
                         div()
@@ -313,14 +290,19 @@ impl NotificationStack {
                             .aria_label("Fechar central")
                             .aria_keyshortcuts("Escape")
                             .cursor_pointer()
-                            .px(px(6.))
-                            .py(px(0.))
-                            .border_2()
-                            .border_color(fade(INK, 0.))
+                            .h(px(26.))
+                            .px(px(10.))
+                            .flex()
+                            .items_center()
                             .rounded(px(8.))
-                            .bg(fade(CHIP, 1.))
-                            .text_color(fade(TEXT, 0.9))
-                            .focus_visible(|s| s.border_color(fade(ACCENT, 1.)))
+                            .border_1()
+                            .border_color(fade(TEXT, 0.06))
+                            .bg(fade(SURFACE, 1.))
+                            .text_size(px(11.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(fade(TEXT, 0.85))
+                            .hover(|s| s.bg(fade(RAISED, 1.)))
+                            .focus_visible(|s| s.border_color(fade(ACCENT, 0.85)))
                             .child("Fechar")
                             .on_click(cx.listener(|stack, _, _, cx| {
                                 stack.close_center();
@@ -352,15 +334,29 @@ impl NotificationStack {
                             .role(Role::Button)
                             .aria_label("Alternar Não Perturbe manual")
                             .cursor_pointer()
-                            .px(px(6.))
-                            .py(px(0.))
-                            .border_2()
-                            .border_color(fade(INK, 0.))
+                            .h(px(26.))
+                            .px(px(10.))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
                             .rounded(px(8.))
-                            .bg(fade(CHIP, 1.))
-                            .text_color(fade(TEXT, 0.9))
-                            .focus_visible(|s| s.border_color(fade(ACCENT, 1.)))
-                            .child(center::dnd_button_label(manual))
+                            .border_1()
+                            .border_color(fade(TEXT, 0.06))
+                            .bg(fade(SURFACE, 1.))
+                            .hover(|s| s.bg(fade(RAISED, 1.)))
+                            .focus_visible(|s| s.border_color(fade(ACCENT, 0.85)))
+                            .child(div().w(px(6.)).h(px(6.)).rounded(px(3.)).bg(if manual {
+                                fade(ACCENT, 1.)
+                            } else {
+                                fade(MUTED, 0.45)
+                            }))
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(fade(TEXT, 0.88))
+                                    .child(center::dnd_button_label(manual)),
+                            )
                             .on_click(cx.listener(|stack, _, _, cx| {
                                 commands::toggle_manual_quiet(&stack.queue);
                                 cx.notify();
@@ -386,14 +382,19 @@ impl NotificationStack {
                                 .role(Role::Button)
                                 .aria_label("Limpar histórico")
                                 .cursor_pointer()
-                                .px(px(6.))
-                                .py(px(0.))
-                                .border_2()
-                                .border_color(fade(INK, 0.))
+                                .h(px(26.))
+                                .px(px(10.))
+                                .flex()
+                                .items_center()
                                 .rounded(px(8.))
-                                .bg(fade(CHIP, 1.))
-                                .text_color(fade(TEXT, 0.9))
-                                .focus_visible(|s| s.border_color(fade(ACCENT, 1.)))
+                                .border_1()
+                                .border_color(fade(TEXT, 0.06))
+                                .bg(fade(SURFACE, 1.))
+                                .hover(|s| s.bg(fade(RAISED, 1.)))
+                                .focus_visible(|s| s.border_color(fade(ACCENT, 0.85)))
+                                .text_size(px(11.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(fade(TEXT, 0.78))
                                 .child("Limpar histórico")
                                 .on_click(cx.listener(|stack, _, _, cx| {
                                     commands::clear_history(&stack.queue);
@@ -429,19 +430,17 @@ impl NotificationStack {
                     .track_focus(&self.search_focus)
                     .role(Role::SearchInput)
                     .aria_label("Buscar no histórico")
-                    .px(px(8.))
-                    .py(px(4.))
-                    .rounded(px(8.))
+                    .h(px(32.))
+                    .px(px(10.))
+                    .rounded(px(9.))
                     .border_1()
-                    .border_color(if search_focused {
-                        fade(ACCENT, 0.6)
-                    } else {
-                        gpui::Rgba { r: 1., g: 1., b: 1., a: 0.15 }
-                    })
+                    .border_color(if search_focused { fade(ACCENT, 0.8) } else { fade(TEXT, 0.06) })
+                    .bg(fade(SURFACE, 1.))
                     .flex()
                     .items_center()
                     .gap(px(2.))
-                    .text_color(if show_placeholder { fade(MUTED, 1.) } else { fade(TEXT, 1.) })
+                    .text_size(px(12.))
+                    .text_color(if show_placeholder { fade(MUTED, 0.9) } else { fade(TEXT, 1.) })
                     .when(search_focused && show_placeholder, |el| el.child(caret()))
                     .child(if show_placeholder {
                         "Buscar por app, título ou corpo".to_string()
@@ -534,46 +533,47 @@ impl NotificationStack {
                 focus: self.search_focus.clone(),
             });
 
-        if entries.is_empty() {
-            return root.child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(fade(MUTED, 1.))
-                    .child("Nenhuma notificação nesta sessão"),
-            );
-        }
-        if filtered.is_empty() {
-            return root.child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(fade(MUTED, 1.))
-                    .child(format!("Nenhum resultado para “{query_text}”")),
-            );
-        }
-        root.child(
+        let body = if entries.is_empty() {
+            div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(12.))
+                .text_color(fade(MUTED, 0.9))
+                .child("Nenhuma notificação nesta sessão")
+                .into_any_element()
+        } else if filtered.is_empty() {
+            div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(12.))
+                .text_color(fade(MUTED, 0.9))
+                .child(format!("Nenhum resultado para “{query_text}”"))
+                .into_any_element()
+        } else {
             div()
                 .id("center-list")
                 .flex_1()
+                .min_h(px(0.))
                 .overflow_y_scroll()
                 .flex()
                 .flex_col()
-                .gap(px(6.))
+                .gap(px(8.))
                 .children(filtered.iter().map(|entry| {
                     let n = &entry.notice;
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(6.))
-                        .px(px(8.))
-                        .py(px(6.))
-                        .rounded(px(10.))
-                        .bg(fade(TEXT, 0.05))
+                        .gap(px(10.))
+                        .px(px(10.))
+                        .py(px(9.))
+                        .rounded(px(12.))
+                        .border_1()
+                        .border_color(fade(TEXT, 0.04))
+                        .bg(fade(SURFACE, 1.))
                         .child(popup::badge(n.icon.as_ref(), &n.app, cx))
                         .child(
                             div()
@@ -581,17 +581,28 @@ impl NotificationStack {
                                 .min_w(px(0.))
                                 .flex()
                                 .flex_col()
-                                .gap(px(1.))
-                                .child(div().text_size(px(10.)).text_color(fade(MUTED, 1.)).child(
-                                    format!(
-                                        "{} • {}",
-                                        n.app,
-                                        center::format_age(now, n.arrived_at_ms)
-                                    ),
-                                ))
+                                .gap(px(2.))
                                 .child(
                                     div()
-                                        .text_size(px(TEXT_TITLE))
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(5.))
+                                        .text_size(px(10.5))
+                                        .text_color(fade(MUTED, 0.95))
+                                        .child(n.app.clone())
+                                        .child(
+                                            div()
+                                                .w(px(2.))
+                                                .h(px(2.))
+                                                .rounded(px(1.))
+                                                .bg(fade(MUTED, 0.55)),
+                                        )
+                                        .child(center::format_age(now, n.arrived_at_ms)),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(fade(TEXT, 1.))
                                         .whitespace_nowrap()
                                         .overflow_hidden()
@@ -601,16 +612,20 @@ impl NotificationStack {
                                 .when(!n.body.is_empty(), |el| {
                                     el.child(
                                         div()
-                                            .text_size(px(TEXT_BODY))
-                                            .text_color(fade(MUTED, 1.))
+                                            .text_size(px(11.5))
+                                            .text_color(fade(MUTED, 0.95))
                                             .overflow_hidden()
                                             .line_clamp(2)
                                             .child(n.body.clone()),
                                     )
                                 }),
                         )
-                })),
-        )
+                }))
+                .into_any_element()
+        };
+
+        let panel = root.child(body);
+        div().size_full().p(px(MARGIN)).flex().child(panel)
     }
 }
 
@@ -1060,8 +1075,8 @@ impl gpui::Render for NotificationStack {
                             .min_h(px(card_h))
                             .rounded(px(CARD_R))
                             .border_2()
-                            .border_color(gpui::Rgba { r: 1., g: 1., b: 1., a: 0.05 })
-                            .bg(fade(INK, 0.78))
+                            .border_color(gpui::Rgba { r: 1., g: 1., b: 1., a: 0.08 })
+                            .bg(fade(INK, 0.94))
                             .shadow_lg()
                             .overflow_hidden()
                             .opacity(opacity)
@@ -1219,8 +1234,8 @@ impl gpui::Render for NotificationStack {
                             .min_h(px(card_h))
                             .rounded(px(CARD_R))
                             .border_2()
-                            .border_color(gpui::Rgba { r: 1., g: 1., b: 1., a: 0.05 })
-                            .bg(fade(INK, 0.78))
+                            .border_color(gpui::Rgba { r: 1., g: 1., b: 1., a: 0.08 })
+                            .bg(fade(INK, 0.94))
                             .shadow_lg()
                             .overflow_hidden()
                             .opacity(opacity)
@@ -1239,27 +1254,6 @@ impl gpui::Render for NotificationStack {
 
 fn edge(el: gpui::Div, left: bool, offset: f32) -> gpui::Div {
     if left { el.left(px(offset)) } else { el.right(px(offset)) }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum PanelCmd {
-    Move(f32, f32),
-    Line(f32, f32),
-    Quad(f32, f32, f32, f32),
-}
-
-fn panel_outline(w: f32, h: f32, left: bool) -> Vec<PanelCmd> {
-    let x = |v: f32| if left { w - v } else { v };
-    let r = CARD_R;
-    vec![
-        PanelCmd::Move(x(0.), 0.),
-        PanelCmd::Line(x(w), 0.),
-        PanelCmd::Line(x(w), h),
-        PanelCmd::Line(x(r * 2.), h),
-        PanelCmd::Quad(x(r), h - r, x(r), h),
-        PanelCmd::Line(x(r), r),
-        PanelCmd::Quad(x(0.), 0., x(r), 0.),
-    ]
 }
 
 fn ghost_card(y: f32, inset: f32, slide: f32, left: bool) -> gpui::Div {
@@ -1369,31 +1363,6 @@ mod tests {
     fn visible_count_caps_full_queue() {
         assert_eq!(visible_count(KEEP, 5), 5);
         assert_eq!(visible_count(KEEP, 12), KEEP);
-    }
-
-    #[test]
-    fn panel_outline_mirrors_the_flare_for_the_left_anchor() {
-        let (w, h) = (POPUP_W + MARGIN * 2. + CARD_R, PANEL_H);
-        let right = panel_outline(w, h, false);
-        let left = panel_outline(w, h, true);
-
-        let expected: Vec<PanelCmd> = right
-            .iter()
-            .map(|cmd| match *cmd {
-                PanelCmd::Move(x, y) => PanelCmd::Move(w - x, y),
-                PanelCmd::Line(x, y) => PanelCmd::Line(w - x, y),
-                PanelCmd::Quad(to_x, to_y, ctrl_x, ctrl_y) => {
-                    PanelCmd::Quad(w - to_x, to_y, w - ctrl_x, ctrl_y)
-                }
-            })
-            .collect();
-        assert_eq!(left, expected, "left anchor must be the x-mirror of the right one");
-        assert_ne!(left, right, "left anchor must not reuse the right-anchored outline");
-
-        assert_eq!(right[1], PanelCmd::Line(w, 0.), "right anchor is flush on the right");
-        assert_eq!(left[1], PanelCmd::Line(0., 0.), "left anchor is flush on the left");
-        assert_eq!(right[5], PanelCmd::Line(CARD_R, CARD_R));
-        assert_eq!(left[5], PanelCmd::Line(w - CARD_R, CARD_R), "flare moves to the right");
     }
 
     use crate::presentation::theme::STACK_TOP;

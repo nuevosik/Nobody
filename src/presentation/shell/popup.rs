@@ -28,7 +28,8 @@ pub fn badge<T: 'static>(
         .overflow_hidden()
         .flex()
         .items_center()
-        .justify_center();
+        .justify_center()
+        .bg(fade(TEXT, 0.08));
 
     if let Some(path) = icon {
         start_icon_load(path, cx);
