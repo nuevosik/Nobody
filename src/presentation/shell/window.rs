@@ -14,7 +14,7 @@ use crate::domain::notice::Notice;
 use crate::domain::queue::Queue;
 use crate::presentation::theme::{
     ACCENT, CARD_GAP, CARD_H, CARD_R, CHIP, INK, MARGIN, MUTED, PANEL, PANEL_PAD, PANEL_R, POPUP_W,
-    QUIET_BADGE, RAISED, SURFACE, TEXT, app_font, fade,
+    QUIET_BADGE, RAISED, STACK_TOP, SURFACE, TEXT, app_font, fade,
 };
 
 use super::{anim, center, feed, geometry, popup};
@@ -210,8 +210,8 @@ impl NotificationStack {
         if self.last_window_h != Some(PANEL_H) {
             window.resize(Size::new(px(w), px(PANEL_H)));
             window.set_input_region(Some(&[Bounds {
-                origin: point(px(MARGIN), px(MARGIN)),
-                size: size(px(w - MARGIN * 2.), px(PANEL_H - MARGIN * 2.)),
+                origin: point(px(MARGIN), px(STACK_TOP)),
+                size: size(px(w - MARGIN * 2.), px(PANEL_H - STACK_TOP - MARGIN)),
             }]));
             self.last_window_h = Some(PANEL_H);
         }
@@ -625,7 +625,7 @@ impl NotificationStack {
         };
 
         let panel = root.child(body);
-        div().size_full().p(px(MARGIN)).flex().child(panel)
+        div().size_full().pt(px(STACK_TOP)).px(px(MARGIN)).pb(px(MARGIN)).flex().child(panel)
     }
 }
 
@@ -919,14 +919,14 @@ impl gpui::Render for NotificationStack {
                 window,
                 &mut self.last_window_h,
                 &[],
-                MARGIN + QUIET_BADGE + MARGIN,
+                STACK_TOP + QUIET_BADGE + MARGIN,
             );
             return div()
                 .size_full()
                 .relative()
                 .when(!self.stack.notices.is_empty(), |el| {
                     el.child(
-                        edge(div().absolute().top(px(MARGIN)), left, MARGIN)
+                        edge(div().absolute().top(px(STACK_TOP)), left, MARGIN)
                             .child(popup::nobody_badge()),
                     )
                 })
